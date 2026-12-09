@@ -2,7 +2,7 @@
 
 ## Acesso
 
-O painel está em `/admin/`. Ele não tem login ou cadastro próprios. A aplicação Cloudflare Access e o Worker verificam a sessão e a identidade em cada requisição administrativa; o painel não guarda JWT, senha ou credenciais no navegador. Até a configuração Access estar concluída, o Worker mantém a área fechada.
+O painel está em `/admin/` e apresenta um formulário de senha. O Worker verifica um cookie HttpOnly assinado e uma sessão vigente no D1 em cada requisição administrativa. A senha e o token não são guardados no armazenamento do navegador. Configure os segredos `ADMIN_PASSWORD` e `SESSION_SECRET`; consulte [autenticação administrativa](./admin-authentication.md).
 
 ## Uso
 
@@ -13,8 +13,8 @@ O painel está em `/admin/`. Ele não tem login ou cadastro próprios. A aplica�
 - **Imagens** permite upload e seleção da capa. Um projeto precisa ser salvo antes de aceitar imagens. A seleção de capa é persistida ao salvar o projeto.
 - **Excluir** pede confirmação. A API ainda impede a exclusão do projeto enquanto existirem imagens associadas; remova as imagens primeiro.
 
-Se R2 não estiver configurado/ativo, o upload mostrará erro de indisponibilidade sem afirmar sucesso. As miniaturas de rascunhos passam por `/api/admin/images/:id/content`, que exige Access; a rota pública `/media/...` continua retornando 404 para rascunhos.
+Se R2 não estiver configurado/ativo, o upload mostrará erro de indisponibilidade sem afirmar sucesso. As miniaturas de rascunhos passam por `/api/admin/images/:id/content`, que exige sessão; a rota pública `/media/...` continua retornando 404 para rascunhos.
 
 ## Limites atuais
 
-O painel é a interface do contrato de API existente. Validações de status, traduções, slug, URLs, tecnologia, upload e permissões continuam no Worker. A prévia usa conteúdo do formulário e não substitui a renderização final do site público. A ativação remota de R2 continua pendente de autorização específica para checkout/assinatura e criação do bucket.
+Validações de status, traduções, slug, URLs, tecnologia, upload e permissões continuam no Worker. A prévia usa conteúdo do formulário e não substitui a renderização final do site público. A ativação remota de R2 continua pendente de autorização específica para checkout/assinatura e criação do bucket.

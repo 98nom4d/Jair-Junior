@@ -18,9 +18,4 @@
       "migrations_dir": "database/migrations"
     }
   ],
-  "vars": {
-    "ACCESS_TEAM_DOMAIN": "",
-    "ACCESS_AUD": "",
-    "ADMIN_EMAIL": ""
-  }
 }

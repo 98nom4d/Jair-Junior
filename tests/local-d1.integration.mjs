@@ -19,7 +19,7 @@ for (const path of ['/src/index.js', '/wrangler.jsonc', '/.dev.vars', '/.dev.var
   assert.notEqual(response.status, 200, `${path} must not be exposed as a public asset`);
 }
 const clientScript = await (await get('/script.js')).text();
-assert.doesNotMatch(clientScript, /ACCESS_TEAM_DOMAIN|ACCESS_AUD|ADMIN_EMAIL|Cf-Access-Jwt-Assertion/);
+assert.doesNotMatch(clientScript, /ADMIN_PASSWORD|SESSION_SECRET|localStorage|sessionStorage|Cf-Access-Jwt-Assertion/);
 
 for (const language of ['es', 'pt', 'en']) {
   const response = await get(`/api/projects?lang=${language}`);
@@ -47,11 +47,12 @@ assert.equal(unavailableImage.status, 503, 'image delivery should fail cleanly w
 assert.equal((await unavailableImage.json()).error.code, 'r2_not_configured');
 
 const adminList = await get('/api/admin/projects');
-assert.equal(adminList.status, 503, 'admin routes fail closed before Access is configured');
-assert.equal((await adminList.json()).error.code, 'access_not_configured');
+assert.equal(adminList.status, 401, 'admin API requires a session');
+assert.equal((await adminList.json()).error.code, 'unauthorized');
 const adminPage = await get('/admin/');
-assert.equal(adminPage.status, 503, 'admin static assets must also fail closed');
-assert.equal((await get('/admin/admin.js')).status, 503, 'admin scripts must not be served without Access configuration');
+assert.equal(adminPage.status, 200, 'admin serves only the login structure without a session');
+assert.equal((await get('/admin/admin.js')).status, 200, 'login UI is served without a session');
+assert.equal((await get('/api/auth/login')).status, 405, 'login accepts POST only');
 
 const deniedWrite = await fetch(new URL('/api/admin/projects', origin), {
   method: 'POST',
@@ -61,7 +62,7 @@ const deniedWrite = await fetch(new URL('/api/admin/projects', origin), {
     translations: { en: { title: 'Denied' } }, technologies: [],
   }),
 });
-assert.equal(deniedWrite.status, 503);
+assert.equal(deniedWrite.status, 401);
 assert.equal((await (await get('/api/projects')).json()).projects.length, 4, 'unauthenticated writes must not change D1');
 
 console.log('PASS: local D1 public list/detail in ES/PT/EN, published-only filtering, DNI data, static assets without Worker credentials, and fail-closed admin routes.');

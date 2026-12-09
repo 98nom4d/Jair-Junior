@@ -23,6 +23,34 @@
   const pageTitle = document.querySelector('#page-title');
   const previewDialog = document.querySelector('#preview-dialog');
   const previewContent = document.querySelector('#preview-content');
+  const loginScreen = document.querySelector('#login-screen');
+  const loginForm = document.querySelector('#login-form');
+  const loginError = document.querySelector('#login-error');
+  const passwordInput = document.querySelector('#admin-password');
+  const loginSubmit = document.querySelector('#login-submit');
+  const sidebar = document.querySelector('.sidebar');
+  const mainArea = document.querySelector('.main-area');
+
+  function showLogin(message = '') {
+    loginScreen.hidden = false;
+    sidebar.hidden = true;
+    mainArea.hidden = true;
+    loginError.textContent = message;
+    loginError.hidden = !message;
+    passwordInput.value = '';
+  }
+
+  async function showDashboard() {
+    loginScreen.hidden = true;
+    sidebar.hidden = false;
+    mainArea.hidden = false;
+    try {
+      await refreshProjects();
+    } catch (error) {
+      app.innerHTML = `<div class="empty-state"><strong>Não foi possível carregar o painel.</strong><p>${escapeHtml(error.message)}</p><button type="button" class="button secondary" data-action="reload">Tentar de novo</button></div>`;
+      pageTitle.textContent = 'Painel indisponível';
+    }
+  }
 
   function escapeHtml(value = '') {
     return String(value).replace(/[&<>"']/g, (character) => ({
@@ -62,6 +90,7 @@
     const contentType = response.headers.get('content-type') || '';
     const payload = contentType.includes('application/json') ? await response.json() : null;
     if (!response.ok) {
+      if (response.status === 401 && !path.startsWith('/api/auth/')) showLogin('Sua sessão expirou. Entre novamente.');
       const error = new Error(payload?.error?.message || `A API respondeu com HTTP ${response.status}.`);
       error.status = response.status;
       error.code = payload?.error?.code || 'request_failed';
@@ -432,7 +461,11 @@
 
   document.addEventListener('click', (event) => {
     const actionButton = event.target.closest('[data-action]');
-    if (actionButton) handleAction(actionButton);
+    if (actionButton?.dataset.action === 'logout') {
+      api('/api/auth/logout', { method: 'POST' })
+        .then(() => showLogin('Você saiu do painel.'))
+        .catch((error) => showLogin(`Não foi possível confirmar o logout. O painel foi ocultado por segurança. ${error.message}`));
+    } else if (actionButton) handleAction(actionButton);
   });
   document.addEventListener('input', (event) => {
     if (event.target.id === 'project-search') {
@@ -475,8 +508,27 @@
     }
   }, true);
 
-  refreshProjects().catch((error) => {
-    app.innerHTML = `<div class="empty-state"><strong>Não foi possível carregar o painel.</strong><p>${escapeHtml(error.message)}</p><p>Confirme a sessão do Cloudflare Access e tente novamente.</p><button type="button" class="button secondary" data-action="reload">Tentar de novo</button></div>`;
-    pageTitle.textContent = 'Painel indisponível';
+  loginForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    loginError.hidden = true;
+    loginSubmit.disabled = true;
+    try {
+      await api('/api/auth/login', { method: 'POST', body: { password: passwordInput.value } });
+      passwordInput.value = '';
+      await showDashboard();
+    } catch (error) {
+      showLogin(error.code === 'invalid_credentials' ? 'Senha incorreta. Tente novamente.' : error.message);
+      passwordInput.focus();
+    } finally {
+      loginSubmit.disabled = false;
+    }
   });
+
+  api('/api/auth/session').then((result) => result.authenticated ? showDashboard() : showLogin())
+    .catch((error) => {
+      showLogin(error.code === 'auth_not_configured'
+        ? 'A autenticação ainda não foi configurada no Worker.'
+        : 'Não foi possível verificar a sessão. Atualize a página para tentar novamente.');
+    });
+
 })();

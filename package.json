@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:worker": "node --test",
+    "test:worker": "node --test tests/worker.test.js tests/public-projects.test.mjs",
     "test:local-d1": "node tests/local-d1.integration.mjs"
   },
   "devDependencies": {

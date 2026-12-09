@@ -14,7 +14,7 @@ O nome enviado pelo usuário não participa da chave. O endpoint `GET|HEAD /medi
 
 ## Upload e exclusão
 
-`POST /api/admin/projects/:id/images` exige JWT Cloudflare Access e mesma origem. Envie `multipart/form-data` com:
+`POST /api/admin/projects/:id/images` exige sessão administrativa assinada e mesma origem. Envie `multipart/form-data` com:
 
 - `file`: imagem JPG/JPEG, PNG, WebP ou AVIF;
 - `alt_text`: opcional, até 300 caracteres;

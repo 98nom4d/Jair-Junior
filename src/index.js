@@ -1,6 +1,9 @@
 const LANGUAGES = ['es', 'pt', 'en'];
 const MAX_JSON_BYTES = 64 * 1024;
-const MAX_JWT_LENGTH = 16 * 1024;
+const SESSION_COOKIE = '__Host-admin_session';
+const SESSION_TTL_SECONDS = 8 * 60 * 60;
+const LOGIN_WINDOW_SECONDS = 15 * 60;
+const LOGIN_MAX_ATTEMPTS = 5;
 const DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGE_BYTES_LIMIT = 10 * 1024 * 1024;
 const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
@@ -16,7 +19,7 @@ const IMAGE_TYPES = {
   avif: { mime: 'image/avif', signature: (bytes) => bytes.length >= 12 && ascii(bytes, 4, 4) === 'ftyp' && ['avif', 'avis'].includes(ascii(bytes, 8, 4)) },
 };
 
-let cachedJwks;
+const encoder = new TextEncoder();
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -83,122 +86,150 @@ function decodeBase64Url(value) {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
-function decodeJwtPart(value) {
-  try {
-    return JSON.parse(new TextDecoder().decode(decodeBase64Url(value)));
-  } catch {
-    throw new HttpError(401, 'unauthorized', 'Access token is invalid.');
-  }
+function encodeBase64Url(value) {
+  let binary = '';
+  for (const byte of value) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
-function accessIssuer(env) {
-  if (!env.ACCESS_TEAM_DOMAIN) return null;
-  let url;
-  try {
-    url = new URL(env.ACCESS_TEAM_DOMAIN);
-  } catch {
-    return null;
-  }
-  if (
-    url.protocol !== 'https:' ||
-    url.username ||
-    url.password ||
-    url.pathname !== '/' ||
-    url.search ||
-    url.hash ||
-    !url.hostname.endsWith('.cloudflareaccess.com')
-  ) {
-    return null;
-  }
-  return url.origin;
+function sessionSecret(env) {
+  return typeof env.SESSION_SECRET === 'string' && encoder.encode(env.SESSION_SECRET).length >= 32
+    ? env.SESSION_SECRET : null;
 }
 
-async function loadJwks(issuer, forceRefresh = false) {
-  const now = Date.now();
-  if (!forceRefresh && cachedJwks?.issuer === issuer && cachedJwks.expiresAt > now) {
-    return cachedJwks.keys;
-  }
-  const response = await fetch(`${issuer}/cdn-cgi/access/certs`, {
-    headers: { accept: 'application/json' },
-    signal: AbortSignal.timeout(5000),
-  });
-  if (!response.ok) throw new Error('Access public keys are unavailable.');
-  const payload = await response.json();
-  if (!Array.isArray(payload.keys)) throw new Error('Access public keys response is invalid.');
-  cachedJwks = { issuer, keys: payload.keys, expiresAt: now + 30 * 60 * 1000 };
-  return payload.keys;
+function authConfigured(env) {
+  return typeof env.ADMIN_PASSWORD === 'string' && env.ADMIN_PASSWORD.length >= 12 && env.ADMIN_PASSWORD.length <= 1024 && sessionSecret(env);
 }
 
-async function verifyAccessJwt(request, env) {
-  const issuer = accessIssuer(env);
-  const audience = typeof env.ACCESS_AUD === 'string' ? env.ACCESS_AUD.trim() : '';
-  const adminEmail = typeof env.ADMIN_EMAIL === 'string' ? env.ADMIN_EMAIL.trim().toLowerCase() : '';
-  if (!issuer || !audience || !adminEmail) {
-    return { ok: false, response: errorResponse(503, 'access_not_configured', 'Administrative access is not configured.') };
-  }
+async function hmac(secret, value) {
+  const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, typeof value === 'string' ? encoder.encode(value) : value));
+}
 
-  const token = request.headers.get('Cf-Access-Jwt-Assertion');
-  if (!token || token.length > MAX_JWT_LENGTH) {
-    return { ok: false, response: errorResponse(401, 'unauthorized', 'A valid Cloudflare Access identity is required.') };
-  }
+async function opaqueHash(secret, value) {
+  return encodeBase64Url(await hmac(secret, value));
+}
+
+function cookies(request) {
+  return Object.fromEntries((request.headers.get('cookie') || '').split(';').map((item) => {
+    const index = item.indexOf('=');
+    return index < 0 ? ['', ''] : [item.slice(0, index).trim(), item.slice(index + 1).trim()];
+  }).filter(([key]) => key));
+}
+
+function sessionCookie(value, maxAge = SESSION_TTL_SECONDS) {
+  return `${SESSION_COOKIE}=${value}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`;
+}
+
+async function createSession(env) {
+  const now = Math.floor(Date.now() / 1000);
+  const sidBytes = crypto.getRandomValues(new Uint8Array(32));
+  const sid = encodeBase64Url(sidBytes);
+  const payload = encodeBase64Url(encoder.encode(JSON.stringify({ sid, iat: now, exp: now + SESSION_TTL_SECONDS })));
+  const signature = encodeBase64Url(await hmac(sessionSecret(env), payload));
+  const sessionHash = await opaqueHash(sessionSecret(env), `session:${sid}`);
+  await env.DB.prepare('INSERT INTO admin_sessions (session_hash, expires_at) VALUES (?, ?)').bind(sessionHash, now + SESSION_TTL_SECONDS).run();
+  return `${payload}.${signature}`;
+}
+
+async function verifySession(request, env) {
+  const token = cookies(request)[SESSION_COOKIE];
+  if (!token || token.length > 2048) return { ok: false, response: errorResponse(401, 'unauthorized', 'A valid admin session is required.') };
+  if (!authConfigured(env)) return { ok: false, response: errorResponse(401, 'unauthorized', 'A valid admin session is required.') };
   const parts = token.split('.');
-  if (parts.length !== 3) {
-    return { ok: false, response: errorResponse(401, 'unauthorized', 'Access token is invalid.') };
-  }
-
   try {
-    const header = decodeJwtPart(parts[0]);
-    const claims = decodeJwtPart(parts[1]);
-    if (header.alg !== 'RS256' || typeof header.kid !== 'string') {
-      return { ok: false, response: errorResponse(401, 'unauthorized', 'Access token algorithm is not accepted.') };
-    }
-
-    let keys = await loadJwks(issuer);
-    let jwk = keys.find((key) => key.kid === header.kid && key.kty === 'RSA' && key.use !== 'enc');
-    if (!jwk) {
-      keys = await loadJwks(issuer, true);
-      jwk = keys.find((key) => key.kid === header.kid && key.kty === 'RSA' && key.use !== 'enc');
-    }
-    if (!jwk) return { ok: false, response: errorResponse(401, 'unauthorized', 'Access token signing key is not recognized.') };
-
-    const publicKey = await crypto.subtle.importKey(
-      'jwk',
-      jwk,
-      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-      false,
-      ['verify'],
-    );
-    const signedContent = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
-    const signatureIsValid = await crypto.subtle.verify(
-      'RSASSA-PKCS1-v1_5',
-      publicKey,
-      decodeBase64Url(parts[2]),
-      signedContent,
-    );
-    if (!signatureIsValid) return { ok: false, response: errorResponse(401, 'unauthorized', 'Access token signature is invalid.') };
-
+    if (parts.length !== 2) throw new Error('Malformed token');
+    const expected = await hmac(sessionSecret(env), parts[0]);
+    const actual = decodeBase64Url(parts[1]);
+    let difference = expected.length ^ actual.length;
+    for (let i = 0; i < expected.length; i += 1) difference |= expected[i] ^ (actual[i] || 0);
+    if (difference) throw new Error('Invalid signature');
+    const payload = JSON.parse(new TextDecoder().decode(decodeBase64Url(parts[0])));
     const now = Math.floor(Date.now() / 1000);
-    const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-    if (
-      claims.iss !== issuer ||
-      !audiences.includes(audience) ||
-      !Number.isInteger(claims.exp) ||
-      claims.exp <= now ||
-      (claims.nbf !== undefined && (!Number.isInteger(claims.nbf) || claims.nbf > now)) ||
-      (claims.iat !== undefined && (!Number.isInteger(claims.iat) || claims.iat > now + 60))
-    ) {
-      return { ok: false, response: errorResponse(401, 'unauthorized', 'Access token claims are invalid or expired.') };
+    if (!/^[A-Za-z0-9_-]{40,50}$/.test(payload.sid) || !Number.isInteger(payload.iat) || !Number.isInteger(payload.exp)
+      || payload.iat > now + 60 || payload.exp <= now || payload.exp - payload.iat !== SESSION_TTL_SECONDS || payload.iat > now) {
+      throw new Error('Invalid or expired session');
     }
-    if (typeof claims.email !== 'string' || claims.email.trim().toLowerCase() !== adminEmail) {
-      return { ok: false, response: errorResponse(403, 'forbidden', 'This identity is not authorized to administer the portfolio.') };
+    const hash = await opaqueHash(sessionSecret(env), `session:${payload.sid}`);
+    let row;
+    try {
+      row = await env.DB.prepare('SELECT expires_at FROM admin_sessions WHERE session_hash = ?').bind(hash).first();
+    } catch {
+      return { ok: false, response: errorResponse(503, 'auth_storage_unavailable', 'Admin session storage is unavailable.') };
     }
-    return { ok: true, email: adminEmail };
-  } catch (error) {
-    if (error instanceof HttpError) {
-      return { ok: false, response: errorResponse(401, 'unauthorized', 'Access token is invalid.') };
-    }
-    return { ok: false, response: errorResponse(503, 'access_verification_unavailable', 'Access identity could not be verified.') };
+    if (!row || !Number.isInteger(row.expires_at) || row.expires_at <= now) throw new Error('Revoked session');
+    return { ok: true, hash };
+  } catch {
+    return { ok: false, response: errorResponse(401, 'unauthorized', 'A valid admin session is required.') };
   }
+}
+
+async function loginRateLimit(env, request, now) {
+  const source = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const sourceHash = await opaqueHash(sessionSecret(env), `login-source:${source}`);
+  const row = await env.DB.prepare('SELECT window_started, attempts, blocked_until FROM admin_login_attempts WHERE source_hash = ?').bind(sourceHash).first();
+  if (row?.blocked_until > now) return { blocked: true, retryAfter: row.blocked_until - now, sourceHash };
+  return { blocked: false, sourceHash, window: now - (now % LOGIN_WINDOW_SECONDS) };
+}
+
+async function recordLoginFailure(env, rate, now) {
+  const window = now - (now % LOGIN_WINDOW_SECONDS);
+  return env.DB.prepare(`INSERT INTO admin_login_attempts (source_hash, window_started, attempts, blocked_until)
+    VALUES (?, ?, 1, NULL) ON CONFLICT(source_hash) DO UPDATE SET
+    attempts = CASE WHEN window_started = excluded.window_started THEN attempts + 1 ELSE 1 END,
+    blocked_until = CASE WHEN (CASE WHEN window_started = excluded.window_started THEN attempts + 1 ELSE 1 END) >= ? THEN excluded.window_started + ? ELSE NULL END,
+    window_started = excluded.window_started RETURNING attempts, blocked_until`)
+    .bind(rate.sourceHash, window, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_SECONDS).first();
+}
+
+async function handleAuth(request, env, pathname) {
+  if (pathname === '/api/auth/session') {
+    if (request.method !== 'GET') return errorResponse(405, 'method_not_allowed', 'Method not allowed.', { allow: 'GET' });
+    const session = await verifySession(request, env);
+    if (session.ok) return json({ authenticated: true });
+    if (session.response.status === 503) return session.response;
+    return json({ authenticated: false });
+  }
+  if (pathname === '/api/auth/login') {
+    if (request.method !== 'POST') return errorResponse(405, 'method_not_allowed', 'Method not allowed.', { allow: 'POST' });
+    requireSameOrigin(request);
+    if (!authConfigured(env)) return errorResponse(503, 'auth_not_configured', 'Admin authentication is not configured.');
+    const body = await readJson(request);
+    assertOnlyKeys(body, ['password'], 'login');
+    if (typeof body.password !== 'string' || body.password.length < 1 || body.password.length > 1024) throw new HttpError(400, 'invalid_input', 'Enter a valid password.');
+    const now = Math.floor(Date.now() / 1000);
+    await env.DB.prepare('DELETE FROM admin_sessions WHERE expires_at <= ?').bind(now).run();
+    await env.DB.prepare('DELETE FROM admin_login_attempts WHERE window_started < ? AND (blocked_until IS NULL OR blocked_until <= ?)').bind(now - LOGIN_WINDOW_SECONDS, now).run();
+    const rate = await loginRateLimit(env, request, now);
+    if (rate.blocked) return errorResponse(429, 'login_rate_limited', 'Too many failed attempts. Try again later.', { 'retry-after': String(rate.retryAfter) });
+    const [provided, expected] = await Promise.all([hmac(sessionSecret(env), body.password), hmac(sessionSecret(env), env.ADMIN_PASSWORD)]);
+    let difference = provided.length ^ expected.length;
+    for (let i = 0; i < expected.length; i += 1) difference |= provided[i] ^ expected[i];
+    if (difference) {
+      const result = await recordLoginFailure(env, rate, now);
+      if (result?.blocked_until > now) return errorResponse(429, 'login_rate_limited', 'Too many failed attempts. Try again later.', { 'retry-after': String(result.blocked_until - now) });
+      return errorResponse(401, 'invalid_credentials', 'The password is incorrect.');
+    }
+    await env.DB.prepare('DELETE FROM admin_login_attempts WHERE source_hash = ?').bind(rate.sourceHash).run();
+    const token = await createSession(env);
+    return json({ authenticated: true }, 200, { 'set-cookie': sessionCookie(token) });
+  }
+  if (pathname === '/api/auth/logout') {
+    if (request.method !== 'POST') return errorResponse(405, 'method_not_allowed', 'Method not allowed.', { allow: 'POST' });
+    requireSameOrigin(request);
+    const clearCookie = { 'set-cookie': sessionCookie('', 0) };
+    try {
+      if (authConfigured(env)) {
+        const session = await verifySession(request, env);
+        if (session.response?.status === 503) return errorResponse(503, 'auth_storage_unavailable', 'Admin session storage is unavailable.', clearCookie);
+        if (session.ok) await env.DB.prepare('DELETE FROM admin_sessions WHERE session_hash = ?').bind(session.hash).run();
+      }
+    } catch {
+      return errorResponse(503, 'session_revocation_failed', 'The admin session could not be revoked. Try again; this browser cookie has been cleared.', clearCookie);
+    }
+    return json({ authenticated: false }, 200, clearCookie);
+  }
+  return errorResponse(404, 'not_found', 'API endpoint not found.');
 }
 
 async function readJson(request) {
@@ -889,15 +920,14 @@ async function handleProjectAdmin(request, env, segments) {
 }
 
 async function handleAdmin(request, env, pathname) {
-  const identity = await verifyAccessJwt(request, env);
-  if (!identity.ok) return identity.response;
-  if ((request.method === 'POST' || request.method === 'PUT' || request.method === 'PATCH' || request.method === 'DELETE') && pathname.startsWith('/api/admin/')) {
-    requireSameOrigin(request);
-  }
-
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
     if (!env.ASSETS) return errorResponse(404, 'not_found', 'Administrative interface not found.');
     return env.ASSETS.fetch(request);
+  }
+  const identity = await verifySession(request, env);
+  if (!identity.ok) return identity.response;
+  if ((request.method === 'POST' || request.method === 'PUT' || request.method === 'PATCH' || request.method === 'DELETE') && pathname.startsWith('/api/admin/')) {
+    requireSameOrigin(request);
   }
 
   const segments = pathname.slice('/api/admin/projects'.length).split('/').filter(Boolean);
@@ -919,6 +949,9 @@ async function handleAdmin(request, env, pathname) {
 }
 
 async function routeApi(request, env, pathname) {
+  if (pathname === '/api/auth/login' || pathname === '/api/auth/logout' || pathname === '/api/auth/session') {
+    return handleAuth(request, env, pathname);
+  }
   if (pathname === '/api/projects') {
     if (request.method !== 'GET') return errorResponse(405, 'method_not_allowed', 'Method not allowed.');
     const language = languageFromRequest(request);
@@ -955,6 +988,7 @@ export default {
       return env.ASSETS.fetch(request);
     } catch (error) {
       if (error instanceof HttpError) return errorResponse(error.status, error.code, error.message);
+      if (url.pathname.startsWith('/api/auth/')) return errorResponse(503, 'auth_storage_unavailable', 'Admin authentication storage is unavailable.');
       if (String(error?.message || '').includes('UNIQUE constraint failed: projects.slug')) {
         return errorResponse(409, 'slug_conflict', 'A project with this slug already exists.');
       }

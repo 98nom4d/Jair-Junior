@@ -11,8 +11,19 @@
   <script defer src="/admin/admin.js"></script>
 </head>
 <body>
+  <section id="login-screen" class="login-screen" aria-labelledby="login-title">
+    <form id="login-form" class="login-card">
+      <a class="brand login-brand" href="/" aria-label="Voltar ao portfólio"><span class="brand-mark">J<span>.</span></span><span><strong>JAIR JÚNIOR</strong><small>PORTFÓLIO / ADMIN</small></span></a>
+      <h1 id="login-title">Acesso administrativo</h1>
+      <p>Entre com a senha do administrador para continuar.</p>
+      <label class="field">Senha<input id="admin-password" name="password" type="password" autocomplete="current-password" required maxlength="1024" autofocus></label>
+      <p id="login-error" class="login-error" role="alert" hidden></p>
+      <button id="login-submit" class="button primary login-submit" type="submit">Entrar</button>
+      <a class="login-back" href="/">Voltar ao portfólio</a>
+    </form>
+  </section>
   <div class="admin-shell">
-    <aside class="sidebar" aria-label="Navegação do painel">
+    <aside class="sidebar" aria-label="Navegação do painel" hidden>
       <a class="brand" href="/admin/" aria-label="Painel de Jair Júnior">
         <span class="brand-mark">J<span>.</span></span>
         <span><strong>JAIR JÚNIOR</strong><small>PORTFÓLIO / ADMIN</small></span>
@@ -24,11 +35,12 @@
       </nav>
       <div class="sidebar-bottom">
         <span class="access-indicator"><i></i> Sessão protegida</span>
+        <button type="button" class="logout-button" data-action="logout">Sair</button>
         <a href="/" class="back-link">← Voltar ao portfólio</a>
       </div>
     </aside>
 
-    <main class="main-area">
+    <main class="main-area" hidden>
       <header class="topbar">
         <div class="mobile-brand"><span class="brand-mark">J<span>.</span></span><strong>PORTFÓLIO / ADMIN</strong></div>
         <div class="breadcrumb"><span>Portfólio</span><b>/</b><strong id="page-title">Visão geral</strong></div>
