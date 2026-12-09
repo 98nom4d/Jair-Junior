@@ -1,0 +1,12 @@
+{
+  "name": "jair-junior-portfolio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:worker": "node --test",
+    "test:local-d1": "node tests/local-d1.integration.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.172.1"
+  }
+}

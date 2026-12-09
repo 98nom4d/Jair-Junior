@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#101813">
+  <title>Painel do portfólio · Jair Júnior</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script defer src="/admin/admin.js"></script>
+</head>
+<body>
+  <div class="admin-shell">
+    <aside class="sidebar" aria-label="Navegação do painel">
+      <a class="brand" href="/admin/" aria-label="Painel de Jair Júnior">
+        <span class="brand-mark">J<span>.</span></span>
+        <span><strong>JAIR JÚNIOR</strong><small>PORTFÓLIO / ADMIN</small></span>
+      </a>
+      <div class="sidebar-label">GERENCIAMENTO</div>
+      <nav class="side-nav">
+        <button type="button" class="nav-item active" data-action="dashboard"><span class="nav-icon">◫</span> Visão geral</button>
+        <button type="button" class="nav-item" data-action="projects"><span class="nav-icon">▤</span> Projetos</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <span class="access-indicator"><i></i> Sessão protegida</span>
+        <a href="/" class="back-link">← Voltar ao portfólio</a>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="mobile-brand"><span class="brand-mark">J<span>.</span></span><strong>PORTFÓLIO / ADMIN</strong></div>
+        <div class="breadcrumb"><span>Portfólio</span><b>/</b><strong id="page-title">Visão geral</strong></div>
+        <button type="button" class="button primary top-action" data-action="new-project">＋ <span>Novo projeto</span></button>
+      </header>
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+      <section id="app" class="content" aria-live="polite">
+        <div class="loading-state"><span class="spinner"></span> Carregando projetos…</div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="preview-dialog" class="preview-dialog">
+    <div class="preview-head"><div><span class="eyebrow">PRÉ-VISUALIZAÇÃO</span><h2>Como o conteúdo ficará</h2></div><button type="button" class="icon-button" data-action="close-preview" aria-label="Fechar pré-visualização">×</button></div>
+    <div id="preview-content"></div>
+  </dialog>
+</body>
+</html>

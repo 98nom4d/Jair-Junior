@@ -1,0 +1,59 @@
+# Local Wrangler state and dependencies
+.wrangler/
+.wrangler-config/
+node_modules/
+
+# Local Worker credentials and environment files
+.dev.vars*
+.env
+.env.*
+*.env
+*.env.*
+
+# Tokens, credentials, and secret files
+*token*
+*credential*
+*secret*
+credentials/
+secrets/
+.npmrc
+.pypirc
+.netrc
+.aws/
+.ssh/
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.ppk
+
+# Local databases and SQLite sidecars
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Logs, backups, and temporary files
+*.log
+*.log.*
+logs/
+*.bak
+*.backup
+*backup*
+backups/
+backup/
+*.old
+*.orig
+*~
+*.swp
+*.swo
+*.tmp
+*.temp
+tmp/
+temp/
+.tmp/
+.DS_Store

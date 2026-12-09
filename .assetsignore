@@ -1,0 +1,72 @@
+# Server-side source, project data, and internal documentation
+database/
+docs/
+src/
+tests/
+
+# Local dependencies, state, and repository configuration
+node_modules/
+.wrangler/
+.wrangler-config/
+.git/
+wrangler.jsonc
+package.json
+package-lock.json
+.gitignore
+.assetsignore
+README.md
+
+# Environment files and Worker credentials
+.dev.vars*
+.env
+.env.*
+*.env
+*.env.*
+
+# Tokens, credentials, and secret files
+*token*
+*credential*
+*secret*
+credentials/
+secrets/
+.npmrc
+.pypirc
+.netrc
+.aws/
+.ssh/
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.ppk
+
+# Local databases and SQLite sidecars
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Logs, backups, and temporary files
+*.log
+*.log.*
+logs/
+*.bak
+*.backup
+*backup*
+backups/
+backup/
+*.old
+*.orig
+*~
+*.swp
+*.swo
+*.tmp
+*.temp
+tmp/
+temp/
+.tmp/
+.DS_Store
