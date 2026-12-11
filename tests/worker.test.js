@@ -396,6 +396,90 @@ test('admin UI hides the authenticated panel and reports logout failure instead 
   assert.doesNotMatch(loginError.textContent, /Você saiu do painel/);
 });
 
+test('admin editor keeps a single project form, submits POST and PUT, and uploads image fields', async () => {
+  const script = await readFile(new URL('../admin/admin.js', import.meta.url), 'utf8');
+  const elements = new Map();
+  const file = new Blob(['image bytes'], { type: 'image/png' });
+  const uploadFields = {
+    '[name="file"]': { files: [file] },
+    '[name="alt_text"]': { value: 'Project image alt text' },
+    '[name="cover"]': { checked: true },
+  };
+  const uploadContainer = { querySelector: (selector) => uploadFields[selector] };
+  const element = (selector) => {
+    if (selector === '#image-upload') return uploadContainer;
+    if (!elements.has(selector)) elements.set(selector, {
+      hidden: false, value: '', textContent: '', innerHTML: '', className: '', disabled: false,
+      dataset: {}, addEventListener(name, callback) { this[`on${name}`] = callback; },
+    });
+    return elements.get(selector);
+  };
+  const listeners = new Map();
+  const document = {
+    querySelector: element,
+    querySelectorAll: () => [],
+    addEventListener(name, callback) { listeners.set(name, callback); },
+  };
+  const requests = [];
+  const existingProject = {
+    id: 42, slug: 'existing-project', category: 'client', cover_image: null,
+    live_url: null, repository_url: null, status: 'draft', display_order: 0,
+    translations: { es: {}, pt: {}, en: {} }, technologies: [], images: [],
+  };
+  const fetch = async (path, options = {}) => {
+    requests.push({ path, options });
+    if (path === '/api/auth/session') return Response.json({ authenticated: true });
+    if (path === '/api/admin/projects' && (!options.method || options.method === 'GET')) return Response.json({ projects: [], totals: { all: 0, published: 0, draft: 0 } });
+    if (path === '/api/admin/projects/42' && (!options.method || options.method === 'GET')) return Response.json({ project: existingProject });
+    if (path === '/api/admin/projects' && options.method === 'POST') {
+      return Response.json({ project: { ...JSON.parse(options.body), id: 99, images: [], created_at: '', updated_at: '' } }, { status: 201 });
+    }
+    if (path === '/api/admin/projects/42' && options.method === 'PUT') return Response.json({ project: existingProject });
+    if (path === '/api/admin/projects/42/images' && options.method === 'POST') return Response.json({ image: { id: 7 } }, { status: 201 });
+    return Response.json({ error: { message: `Unexpected request ${options.method || 'GET'} ${path}` } }, { status: 404 });
+  };
+  const window = { clearTimeout, setTimeout, confirm: () => true };
+  runInNewContext(script, { document, window, fetch, Headers, Response, FormData, HTMLImageElement: class {}, console, setTimeout, clearTimeout });
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const settleUi = async () => { for (let turn = 0; turn < 5; turn += 1) await tick(); };
+  const click = (action, id) => listeners.get('click')({ target: { closest: () => ({ dataset: { action, ...(id ? { id: String(id) } : {}) } }) } });
+  const submitProject = () => listeners.get('submit')({ target: { id: 'project-form' }, preventDefault() {} });
+
+  await settleUi();
+  click('edit', 42);
+  await settleUi();
+  let markup = element('#app').innerHTML;
+  assert.equal((markup.match(/<form\b/g) || []).length, 1, 'editing view must not contain nested forms');
+  assert.match(markup, /<div id="image-upload" class="upload-box">/);
+  assert.match(markup, /data-action="upload-image"/);
+  let formStart = markup.indexOf('<form id="project-form"');
+  let formEnd = markup.indexOf('</form>', formStart);
+  assert.ok(markup.slice(formStart, formEnd).includes('type="submit"'), 'existing project save button must remain in project form');
+  submitProject();
+  await settleUi();
+  assert.ok(requests.some((request) => request.path === '/api/admin/projects/42' && request.options.method === 'PUT'));
+
+  click('upload-image');
+  await settleUi();
+  const upload = requests.find((request) => request.path === '/api/admin/projects/42/images');
+  assert.equal(upload.options.method, 'POST');
+  assert.equal(upload.options.body.get('file').type, 'image/png');
+  assert.equal(upload.options.body.get('alt_text'), 'Project image alt text');
+  assert.equal(upload.options.body.get('cover'), 'true');
+
+  click('new-project');
+  await settleUi();
+  markup = element('#app').innerHTML;
+  assert.equal((markup.match(/<form\b/g) || []).length, 1, 'new project editor must not contain nested forms');
+  assert.match(markup, /<form id="project-form"/);
+  formStart = markup.indexOf('<form id="project-form"');
+  formEnd = markup.indexOf('</form>', formStart);
+  assert.ok(markup.slice(formStart, formEnd).includes('type="submit"'), 'save button must remain inside project form');
+  submitProject();
+  await settleUi();
+  assert.ok(requests.some((request) => request.path === '/api/admin/projects' && request.options.method === 'POST'));
+});
+
 test('administrative API rejects validly signed sessions missing from D1', async () => {
   const token = await tokenFor();
   const response = await worker.fetch(await apiRequest('/api/admin/projects', { token }), makeEnv({ db: createDb() }));

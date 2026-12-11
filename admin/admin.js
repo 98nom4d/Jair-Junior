@@ -196,13 +196,13 @@
     }
     const images = project.images || [];
     return `<section class="editor-card"><div class="editor-card-head"><div><h2>Imagens</h2><p>Envie arquivos e escolha a capa do projeto.</p></div></div>
-      <form id="upload-form" class="upload-box">
+      <div id="image-upload" class="upload-box">
         <div class="field"><label for="upload-file">Arquivo</label><input id="upload-file" name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,image/jpeg,image/png,image/webp,image/avif"></div>
         <div class="field" style="margin-top:9px"><label for="upload-alt">Texto alternativo</label><input id="upload-alt" name="alt_text" type="text" maxlength="300" placeholder="Descreva a imagem"></div>
         <label class="cover-choice"><input type="checkbox" name="cover" value="true"> Usar como capa após o envio</label>
-        <button class="button secondary small" type="submit" style="margin-top:11px">Enviar imagem</button>
+        <button class="button secondary small" type="button" data-action="upload-image" style="margin-top:11px">Enviar imagem</button>
         <p class="upload-note">JPG, JPEG, PNG, WebP ou AVIF. O armazenamento pode responder indisponível enquanto R2 não for ativado. Um envio só será confirmado quando a API concluir.</p>
-      </form>
+      </div>
       <p class="upload-note">A seleção de capa é gravada ao salvar o projeto.</p>
       <div class="image-list">${images.length ? images.map((image) => `<div class="image-item">
         <div class="image-thumb"><img src="${escapeHtml(image.admin_url || `/api/admin/images/${image.id}/content`)}" alt="${escapeHtml(image.alt_text || '')}"></div>
@@ -343,14 +343,16 @@
     }
   }
 
-  async function uploadImage(form) {
-    const file = form.querySelector('[name="file"]').files[0];
+  async function uploadImage(container) {
+    const file = container.querySelector('[name="file"]').files[0];
     if (!file) {
       notify('Escolha um arquivo para enviar.', 'error');
       return;
     }
-    const data = new FormData(form);
-    if (!data.has('cover')) data.append('cover', 'false');
+    const data = new FormData();
+    data.append('file', file);
+    data.append('alt_text', container.querySelector('[name="alt_text"]').value);
+    data.append('cover', container.querySelector('[name="cover"]').checked ? 'true' : 'false');
     try {
       await api(`/api/admin/projects/${state.project.id}/images`, { method: 'POST', body: data });
       await openEditor(state.project.id);
@@ -461,7 +463,10 @@
 
   document.addEventListener('click', (event) => {
     const actionButton = event.target.closest('[data-action]');
-    if (actionButton?.dataset.action === 'logout') {
+    if (actionButton?.dataset.action === 'upload-image') {
+      const uploadContainer = document.querySelector('#image-upload');
+      if (uploadContainer) uploadImage(uploadContainer);
+    } else if (actionButton?.dataset.action === 'logout') {
       api('/api/auth/logout', { method: 'POST' })
         .then(() => showLogin('Você saiu do painel.'))
         .catch((error) => showLogin(`Não foi possível confirmar o logout. O painel foi ocultado por segurança. ${error.message}`));
@@ -484,10 +489,6 @@
   });
   document.addEventListener('submit', (event) => {
     if (event.target.id === 'project-form') saveProject(event);
-    if (event.target.id === 'upload-form') {
-      event.preventDefault();
-      uploadImage(event.target);
-    }
   });
   document.addEventListener('keydown', (event) => {
     if (event.target.id === 'technology-input' && event.key === 'Enter') {
