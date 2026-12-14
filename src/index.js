@@ -1,3 +1,36 @@
+function kvImages(kv) {
+  const wrap = (key, value, meta) => {
+    const contentType = meta?.contentType || 'application/octet-stream';
+    return {
+      key,
+      body: value,
+      size: value.byteLength,
+      httpEtag: `"${key}"`,
+      httpMetadata: { contentType },
+      writeHttpMetadata(headers) { headers.set('content-type', contentType); },
+      arrayBuffer: async () => value
+    };
+  };
+  return {
+    async put(key, value, options = {}) {
+      const bytes = value instanceof ArrayBuffer
+        ? value
+        : ArrayBuffer.isView(value)
+          ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength)
+          : await new Response(value).arrayBuffer();
+      const contentType = options.httpMetadata?.contentType || 'application/octet-stream';
+      await kv.put(key, bytes, { metadata: { contentType } });
+      return { key };
+    },
+    async get(key) {
+      const { value, metadata } = await kv.getWithMetadata(key, 'arrayBuffer');
+      return value ? wrap(key, value, metadata) : null;
+    },
+    async head(key) { return this.get(key); },
+    async delete(key) { await kv.delete(key); }
+  };
+}
+const images = (env) => kvImages(env.IMAGES);
 const LANGUAGES = ['es', 'pt', 'en'];
 const MAX_JSON_BYTES = 64 * 1024;
 const SESSION_COOKIE = '__Host-admin_session';
@@ -279,7 +312,7 @@ function configuredImageLimit(env) {
   if (env.R2_MAX_IMAGE_BYTES === undefined || env.R2_MAX_IMAGE_BYTES === '') return DEFAULT_MAX_IMAGE_BYTES;
   const limit = Number(env.R2_MAX_IMAGE_BYTES);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_IMAGE_BYTES_LIMIT) {
-    throw new HttpError(503, 'image_limit_not_configured', `R2_MAX_IMAGE_BYTES must be an integer from 1 to ${MAX_IMAGE_BYTES_LIMIT}.`);
+    throw new HttpError(503, 'image_limit_not_configured', `O limite de upload deve ser um n\u00famero inteiro de 1 a ${MAX_IMAGE_BYTES_LIMIT}.`);
   }
   return limit;
 }
@@ -365,7 +398,7 @@ function publicImageUrl(imageKey) {
 }
 
 async function uploadProjectImage(request, env, projectId, project) {
-  if (!env.IMAGES) return errorResponse(503, 'r2_not_configured', 'R2 image storage is not configured.');
+  if (!env.IMAGES) return errorResponse(503, 'r2_not_configured', 'Armazenamento de imagens n\u00e3o configurado.');
   const upload = await parseImageUpload(request, env);
   const count = await env.DB.prepare('SELECT COUNT(*) AS count FROM project_images WHERE project_id = ?').bind(projectId).first();
   if (count?.count >= MAX_IMAGES_PER_PROJECT) return errorResponse(409, 'image_limit_reached', 'This project already has the maximum number of images.');
@@ -377,12 +410,12 @@ async function uploadProjectImage(request, env, projectId, project) {
   const filename = `${crypto.randomUUID()}.${upload.extension}`;
   const imageKey = `projects/${project.slug}/${filename}`;
   try {
-    await env.IMAGES.put(imageKey, upload.bytes, {
+    await images(env).put(imageKey, upload.bytes, {
       httpMetadata: { contentType: upload.mime, cacheControl: 'public, max-age=3600' },
       customMetadata: { projectSlug: project.slug },
     });
   } catch {
-    return errorResponse(503, 'r2_unavailable', 'Image storage is temporarily unavailable.');
+    return errorResponse(503, 'r2_unavailable', 'O armazenamento de imagens est\u00e1 temporariamente indispon\u00edvel.');
   }
 
   let imageId;
@@ -407,12 +440,12 @@ async function uploadProjectImage(request, env, projectId, project) {
         ).bind(project.cover_image || null, projectId));
       }
       await env.DB.batch(cleanup);
-      await env.IMAGES.delete(imageKey);
+      await images(env).delete(imageKey);
     } catch {
-      console.error('R2 image upload reconciliation required.', imageKey);
-      return errorResponse(503, 'image_compensation_failed', 'Image metadata save failed and storage cleanup needs reconciliation.');
+      console.error('Image upload reconciliation required.', imageKey);
+      return errorResponse(503, 'image_compensation_failed', 'Falha ao compensar o envio no armazenamento de imagens.');
     }
-    return errorResponse(503, 'image_metadata_failed', 'Image metadata could not be saved; the uploaded object was removed.');
+    return errorResponse(503, 'image_metadata_failed', 'N\u00e3o foi poss\u00edvel salvar os metadados; o arquivo enviado foi removido.');
   }
   return json({
     image: { id: imageId, key: imageKey, url: publicImageUrl(imageKey), alt_text: upload.altText, display_order: upload.displayOrder },
@@ -423,25 +456,25 @@ async function serveProjectImage(request, env, pathname) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return errorResponse(405, 'method_not_allowed', 'Method not allowed.', { allow: 'GET, HEAD' });
   const match = pathname.match(/^\/media\/projects\/([a-z0-9]+(?:-[a-z0-9]+)*)\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.(jpg|jpeg|png|webp|avif)$/i);
   if (!match) return errorResponse(404, 'not_found', 'Project image not found.');
-  if (!env.IMAGES) return errorResponse(503, 'r2_not_configured', 'R2 image storage is not configured.');
+  if (!env.IMAGES) return errorResponse(503, 'r2_not_configured', 'Armazenamento de imagens n\u00e3o configurado.');
   const imageKey = `projects/${match[1]}/${match[2]}.${match[3].toLowerCase()}`;
   const image = await env.DB.prepare(
     "SELECT img.image_key FROM project_images img INNER JOIN projects p ON p.id = img.project_id WHERE p.slug = ? AND p.status = 'published' AND img.image_key = ?",
   ).bind(match[1], imageKey).first();
-  if (!image) return errorResponse(404, 'not_found', 'Project image not found.');
+  if (!image) return errorResponse(404, 'not_found', 'Imagem do projeto n\u00e3o encontrada.');
   let object;
   try {
     object = request.method === 'HEAD'
-      ? await env.IMAGES.head(image.image_key)
-      : await env.IMAGES.get(image.image_key);
+      ? await images(env).head(image.image_key)
+      : await images(env).get(image.image_key);
   } catch {
-    return errorResponse(503, 'r2_unavailable', 'Image storage is temporarily unavailable.');
+    return errorResponse(503, 'r2_unavailable', 'O armazenamento de imagens est\u00e1 temporariamente indispon\u00edvel.');
   }
   if (!object) return errorResponse(404, 'not_found', 'Project image not found.');
   const mime = IMAGE_TYPES[match[3].toLowerCase()].mime;
   const headers = new Headers({
     'content-type': mime,
-    'cache-control': 'public, max-age=3600',
+    'cache-control': 'public, max-age=31536000, immutable',
     'x-content-type-options': 'nosniff',
     'cross-origin-resource-policy': 'same-origin',
   });
@@ -450,50 +483,44 @@ async function serveProjectImage(request, env, pathname) {
 }
 
 async function deleteProjectImage(request, env, imageId) {
-  if (!env.IMAGES) return errorResponse(503, 'r2_not_configured', 'R2 image storage is not configured.');
+  if (!env.IMAGES) return errorResponse(503, 'r2_not_configured', 'Armazenamento de imagens n\u00e3o configurado.');
   const image = await env.DB.prepare(
     'SELECT img.id, img.project_id, img.image_key, p.cover_image FROM project_images img INNER JOIN projects p ON p.id = img.project_id WHERE img.id = ?',
   ).bind(imageId).first();
-  if (!image) return errorResponse(404, 'not_found', 'Project image not found.');
+  if (!image) return errorResponse(404, 'not_found', 'Imagem do projeto n\u00e3o encontrada.');
 
   const isCover = image.cover_image === image.image_key;
   let replacement = null;
   let confirmedCoverRemoval = false;
   if (request.body) {
     const body = await readJson(request);
-    assertOnlyKeys(body, ['confirm_cover_removal', 'replacement_image_id'], 'image deletion');
+    assertOnlyKeys(body, ['confirm_cover_removal', 'replacement_image_id'], 'exclus\u00e3o da imagem');
     if (body.confirm_cover_removal !== undefined && typeof body.confirm_cover_removal !== 'boolean') {
-      throw new HttpError(400, 'invalid_input', 'confirm_cover_removal must be true or false.');
+      throw new HttpError(400, 'invalid_input', 'confirm_cover_removal deve ser true ou false.');
     }
     confirmedCoverRemoval = body.confirm_cover_removal === true;
     if (body.replacement_image_id !== undefined) {
       const replacementId = body.replacement_image_id;
       if (!Number.isSafeInteger(replacementId) || replacementId <= 0 || replacementId === imageId) {
-        throw new HttpError(400, 'invalid_input', 'replacement_image_id must reference another image of this project.');
+        throw new HttpError(400, 'invalid_input', 'replacement_image_id deve indicar outra imagem deste projeto.');
       }
       replacement = await env.DB.prepare(
         'SELECT id, image_key FROM project_images WHERE id = ? AND project_id = ?',
       ).bind(replacementId, image.project_id).first();
-      if (!replacement) throw new HttpError(400, 'invalid_input', 'replacement_image_id must reference another image of this project.');
+      if (!replacement) throw new HttpError(400, 'invalid_input', 'replacement_image_id deve indicar outra imagem deste projeto.');
     }
   }
   if (isCover && !replacement && !confirmedCoverRemoval) {
-    return errorResponse(409, 'cover_confirmation_required', 'Choose a replacement image or confirm cover removal with confirm_cover_removal: true.');
+    return errorResponse(409, 'cover_confirmation_required', 'Escolha uma imagem substituta ou confirme a remo\u00e7\u00e3o da capa.');
   }
   if (replacement) {
     try {
-      if (!await env.IMAGES.head(replacement.image_key)) {
-        return errorResponse(409, 'replacement_image_missing', 'Replacement image object is unavailable in R2.');
+      if (!await images(env).head(replacement.image_key)) {
+        return errorResponse(409, 'replacement_image_missing', 'A imagem substituta n\u00e3o est\u00e1 dispon\u00edvel no armazenamento de imagens.');
       }
     } catch {
-      return errorResponse(503, 'r2_unavailable', 'Image storage is temporarily unavailable.');
+      return errorResponse(503, 'r2_unavailable', 'O armazenamento de imagens est\u00e1 temporariamente indispon\u00edvel.');
     }
-  }
-
-  try {
-    await env.IMAGES.delete(image.image_key);
-  } catch {
-    return errorResponse(503, 'r2_unavailable', 'Image storage is temporarily unavailable; no D1 metadata was removed.');
   }
 
   try {
@@ -506,14 +533,19 @@ async function deleteProjectImage(request, env, imageId) {
     statements.push(env.DB.prepare('DELETE FROM project_images WHERE id = ?').bind(imageId));
     await env.DB.batch(statements);
   } catch {
-    console.error('R2 image deletion reconciliation required.', imageId, image.image_key);
-    return errorResponse(503, 'image_delete_partial_failure', 'The R2 object was removed but D1 could not be updated; retry deletion to reconcile metadata.');
+    console.error('Image metadata deletion failed.', imageId, image.image_key);
+    return errorResponse(503, 'image_delete_partial_failure', 'Os metadados da imagem n\u00e3o puderam ser atualizados.');
+  }
+  try {
+    await images(env).delete(image.image_key);
+  } catch (error) {
+    console.error('Orphaned image in image storage; D1 metadata was removed.', imageId, image.image_key, error);
   }
   return json({ deleted: true, cover_image: isCover ? (replacement?.image_key || null) : image.cover_image });
 }
 
 async function serveAdminProjectImage(request, env, imageId) {
-  if (!env.IMAGES) return errorResponse(503, 'r2_not_configured', 'R2 image storage is not configured.');
+  if (!env.IMAGES) return errorResponse(503, 'r2_not_configured', 'Armazenamento de imagens n\u00e3o configurado.');
   const image = await env.DB.prepare('SELECT image_key FROM project_images WHERE id = ?').bind(imageId).first();
   if (!image) return errorResponse(404, 'not_found', 'Project image not found.');
   const match = image.image_key.match(/^projects\/[a-z0-9]+(?:-[a-z0-9]+)*\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(jpg|jpeg|png|webp|avif)$/i);
@@ -521,10 +553,10 @@ async function serveAdminProjectImage(request, env, imageId) {
   let object;
   try {
     object = request.method === 'HEAD'
-      ? await env.IMAGES.head(image.image_key)
-      : await env.IMAGES.get(image.image_key);
+      ? await images(env).head(image.image_key)
+      : await images(env).get(image.image_key);
   } catch {
-    return errorResponse(503, 'r2_unavailable', 'Image storage is temporarily unavailable.');
+    return errorResponse(503, 'r2_unavailable', 'O armazenamento de imagens est\u00e1 temporariamente indispon\u00edvel.');
   }
   if (!object) return errorResponse(404, 'not_found', 'Project image not found.');
   return new Response(request.method === 'HEAD' ? null : object.body, {
@@ -669,7 +701,7 @@ function publicProjectSql(whereClause) {
       COALESCE(t.type, es.type, pt.type, en.type) AS type,
       COALESCE(t.description, es.description, pt.description, en.description) AS description,
       (SELECT json_group_array(technology) FROM project_technologies tech WHERE tech.project_id = p.id) AS technologies,
-      (SELECT json_group_array(json_object('key', image_key, 'alt_text', alt_text, 'display_order', display_order))
+      (SELECT json_group_array(json_object('id', img.id, 'key', img.image_key, 'alt_text', img.alt_text, 'display_order', img.display_order))
          FROM project_images img WHERE img.project_id = p.id) AS images
     FROM projects p
     LEFT JOIN project_translations t ON t.project_id = p.id AND t.language = ?
@@ -680,7 +712,9 @@ function publicProjectSql(whereClause) {
 }
 
 function mapPublicProject(row) {
-  const images = parseJsonArray(row.images).map((image) => ({ ...image, url: publicImageUrl(image.key) }));
+  const images = parseJsonArray(row.images)
+    .sort((a, b) => (Number(a.display_order) || 0) - (Number(b.display_order) || 0) || Number(a.id) - Number(b.id))
+    .map(({ id, ...image }) => ({ ...image, url: publicImageUrl(image.key) }));
   return {
     slug: row.slug,
     category: row.category,
@@ -877,7 +911,7 @@ async function handleProjectAdmin(request, env, segments) {
       if (!await existsProject(env, id)) return errorResponse(404, 'not_found', 'Project not found.');
       const imageCount = await env.DB.prepare('SELECT COUNT(*) AS count FROM project_images WHERE project_id = ?').bind(id).first();
       if (imageCount?.count) {
-        return errorResponse(409, 'r2_cleanup_required', 'Project images must be removed from R2 before deleting this project.');
+        return errorResponse(409, 'r2_cleanup_required', 'Remova as imagens do armazenamento antes de excluir este projeto.');
       }
       await env.DB.prepare('DELETE FROM projects WHERE id = ?').bind(id).run();
       return json({ deleted: true });

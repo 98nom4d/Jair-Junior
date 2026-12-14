@@ -1,0 +1,3 @@
+.brand{gap:14px}.brand-logo{height:64px;width:auto;display:block}.brand-text{font:800 15px/1 Manrope,Arial,sans-serif;letter-spacing:.06em;color:var(--brand-navy)}
+@media(max-width:760px){.brand-logo{height:50px}.brand-text{font-size:12px}}
+@media(max-width:390px){.brand-text{display:none}}

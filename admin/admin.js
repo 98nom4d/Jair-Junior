@@ -201,7 +201,7 @@
         <div class="field" style="margin-top:9px"><label for="upload-alt">Texto alternativo</label><input id="upload-alt" name="alt_text" type="text" maxlength="300" placeholder="Descreva a imagem"></div>
         <label class="cover-choice"><input type="checkbox" name="cover" value="true"> Usar como capa após o envio</label>
         <button class="button secondary small" type="button" data-action="upload-image" style="margin-top:11px">Enviar imagem</button>
-        <p class="upload-note">JPG, JPEG, PNG, WebP ou AVIF. O armazenamento pode responder indisponível enquanto R2 não for ativado. Um envio só será confirmado quando a API concluir.</p>
+        <p class="upload-note">JPG, JPEG, PNG, WebP ou AVIF. Um envio s\u00f3 ser\u00e1 confirmado quando a API concluir.</p>
       </div>
       <p class="upload-note">A seleção de capa é gravada ao salvar o projeto.</p>
       <div class="image-list">${images.length ? images.map((image) => `<div class="image-item">
@@ -338,7 +338,7 @@
     } catch (error) {
       state.saving = false;
       render();
-      if (error.code === 'r2_not_configured') notify('Armazenamento de imagens indisponível. O projeto não foi enviado ao R2.', 'error');
+      if (error.code === 'r2_not_configured') notify('Armazenamento de imagens indispon\u00edvel. O projeto n\u00e3o foi salvo.', 'error');
       else notify(error.message, 'error');
     }
   }
@@ -446,17 +446,29 @@
       const image = state.project.images.find((item) => item.id === id);
       if (!image) return;
       const isCover = state.project.cover_image === image.key;
-      const prompt = isCover
-        ? 'Esta imagem é a capa. Excluir e remover a capa do projeto?'
-        : 'Excluir esta imagem permanentemente?';
-      if (!window.confirm(prompt)) return;
+      let body;
+      if (isCover) {
+        const replacements = state.project.images.filter((item) => item.id !== id);
+        const nextImage = replacements[0];
+        const choice = window.prompt(
+          `Esta imagem \u00e9 a capa. Digite 1 para usar a pr\u00f3xima imagem${nextImage ? ` (${nextImage.key.split('/').pop()})` : ''} como capa${replacements.length > 1 ? ', ou o n\u00famero de outra imagem da lista' : ''}. Digite 0 para remover a capa. Cancele para n\u00e3o excluir.\n${replacements.map((item, index) => `${index + 1}: ${item.key.split('/').pop()}`).join('\n')}`,
+          nextImage ? '1' : '0',
+        );
+        if (choice === null) return;
+        const selected = Number(choice);
+        if (selected === 0) body = { confirm_cover_removal: true };
+        else if (Number.isInteger(selected) && selected >= 1 && selected <= replacements.length) {
+          body = { replacement_image_id: replacements[selected - 1].id };
+        } else {
+          notify('Escolha uma imagem v\u00e1lida ou 0 para remover a capa.', 'error');
+          return;
+        }
+        if (!window.confirm('Excluir esta imagem permanentemente?')) return;
+      } else if (!window.confirm('Excluir esta imagem permanentemente?')) return;
       try {
-        await api(`/api/admin/images/${id}`, {
-          method: 'DELETE',
-          ...(isCover ? { body: { confirm_cover_removal: true } } : {}),
-        });
+        await api(`/api/admin/images/${id}`, { method: 'DELETE', ...(body ? { body } : {}) });
         await openEditor(state.project.id);
-        notify('Imagem excluída.');
+        notify('Imagem exclu\u00edda.');
       } catch (error) { notify(error.message, 'error'); }
     }
   }
@@ -505,7 +517,7 @@
     image.replaceWith(fallback);
     if (!state.imageUnavailableNotified) {
       state.imageUnavailableNotified = true;
-      notify('Uma miniatura não pôde ser carregada. O armazenamento R2 pode estar indisponível.', 'info');
+      notify('Uma miniatura n\u00e3o p\u00f4de ser carregada. O armazenamento de imagens pode estar indispon\u00edvel.', 'info');
     }
   }, true);
 
