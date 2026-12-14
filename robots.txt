@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api
+Disallow: /api/
+Disallow: /api/*
+
+Sitemap: https://jair-junior-portfolio.jbarros848.workers.dev/sitemap.xml

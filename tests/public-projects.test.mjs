@@ -104,9 +104,13 @@ test('mantém grid responsivo e as demais seções públicas existentes', () => 
 });
 
 test('mantém metadados públicos alinhados à URL canônica aprovada', () => {
-  const expected = 'https://98nom4d.github.io/Jair-Junior/';
+  const expected = 'https://jair-junior-portfolio.jbarros848.workers.dev/';
   assert.match(index, new RegExp(`<link rel="canonical" href="${expected.replaceAll('/', '\\/')}">`));
   assert.match(index, new RegExp(`<meta property="og:url" content="${expected.replaceAll('/', '\\/')}">`));
-  assert.match(index, new RegExp(`"url":"${expected.replaceAll('/', '\\/')}"`));
+  const jsonLd = index.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(jsonLd, 'structured data should be present');
+  const graph = JSON.parse(jsonLd)['@graph'];
+  assert.deepEqual(graph.map((entry) => entry['@type']), ['Person', 'WebSite']);
+  assert.ok(graph.every((entry) => entry.url === expected));
   assert.doesNotMatch(index, /Personal-Web-Page/);
 });

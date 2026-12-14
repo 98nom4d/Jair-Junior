@@ -42,7 +42,7 @@ const i18n = {
     contactLead: 'Cuéntame qué necesitas. Podemos hablar de una web nueva, una mejora, un dashboard o una idea que todavía está tomando forma.',
     contactButton: 'Escríbeme por WhatsApp', contactEmailButton: 'Escríbeme por e-mail', base: 'ESPAÑA · TRABAJO REMOTO', footerMade: 'DISEÑO Y DESARROLLO PROPIO', backTop: 'VOLVER ARRIBA',
     waMsg: 'Hola Jair, he visto tu portafolio y me gustaría hablar sobre un proyecto.', waTopic: 'Servicio', mailSubject: 'Consulta sobre proyecto web',
-    pageTitle: 'Jair Júnior — Desarrollo web y datos', meta: 'Jair Júnior — desarrollo web, aplicaciones a medida y dashboards de datos para negocios y profesionales.'
+    pageTitle: 'Jair Júnior | Desarrollador Web y Analista de Datos en España', meta: 'Desarrollador web y analista de datos en España. Creo páginas web, aplicaciones a medida y dashboards con Power BI, SQL y Python para negocios y profesionales.'
   },
   pt: {
     skip: 'Pular para o conteúdo', navLabel: 'Navegação principal', homeLabel: 'Jair Júnior, início', langLabel: 'Idioma', menuOpen: 'Abrir menu', menuClose: 'Fechar menu',
@@ -80,7 +80,7 @@ const i18n = {
     contactLead: 'Conte o que você precisa. Podemos conversar sobre um novo site, uma melhoria, um dashboard ou uma ideia ainda em desenvolvimento.',
     contactButton: 'Chame no WhatsApp', contactEmailButton: 'Envie um e-mail', base: 'ESPANHA · TRABALHO REMOTO', footerMade: 'DESIGN E DESENVOLVIMENTO PRÓPRIOS', backTop: 'VOLTAR AO TOPO',
     waMsg: 'Olá Jair, vi seu portfólio e gostaria de conversar sobre um projeto.', waTopic: 'Serviço', mailSubject: 'Contato sobre projeto web',
-    pageTitle: 'Jair Júnior — Desenvolvimento web e dados', meta: 'Jair Júnior — desenvolvimento web, aplicações sob medida e dashboards de dados para negócios e profissionais.'
+    pageTitle: 'Jair Júnior | Desenvolvedor Web e Analista de Dados na Espanha', meta: 'Desenvolvedor web e analista de dados na Espanha. Crio sites, aplicações sob medida e dashboards com Power BI, SQL e Python para empresas e profissionais.'
   },
   en: {
     skip: 'Skip to content', navLabel: 'Main navigation', homeLabel: 'Jair Júnior, home', langLabel: 'Language', menuOpen: 'Open menu', menuClose: 'Close menu',
@@ -118,7 +118,7 @@ const i18n = {
     contactLead: 'Tell me what you need. We can discuss a new website, an improvement, a dashboard, or an idea that is still taking shape.',
     contactButton: 'Message me on WhatsApp', contactEmailButton: 'Send me an email', base: 'SPAIN · REMOTE WORK', footerMade: 'INDEPENDENT DESIGN & DEVELOPMENT', backTop: 'BACK TO TOP',
     waMsg: 'Hi Jair, I saw your portfolio and would like to discuss a project.', waTopic: 'Service', mailSubject: 'Web project inquiry',
-    pageTitle: 'Jair Júnior — Web development and data', meta: 'Jair Júnior — web development, custom applications and data dashboards for businesses and professionals.'
+    pageTitle: 'Jair Júnior | Web Developer and Data Analyst in Spain', meta: 'Web developer and data analyst in Spain. I build websites, custom applications, and dashboards with Power BI, SQL, and Python for businesses and professionals.'
   }
 };
 
@@ -153,6 +153,8 @@ function changeLanguage(lang, persist) {
   document.querySelector('meta[name="description"]').content = t.meta;
   document.querySelector('meta[property="og:title"]').content = t.pageTitle;
   document.querySelector('meta[property="og:description"]').content = t.meta;
+  document.querySelector('meta[name="twitter:title"]').content = t.pageTitle;
+  document.querySelector('meta[name="twitter:description"]').content = t.meta;
   document.querySelectorAll('[data-i18n]').forEach(el => {
     const value = t[el.dataset.i18n];
     if (value === undefined) return;
