@@ -244,7 +244,7 @@ h2 i{font-size:.78em}
 .about-copy .about-first{color:var(--brand-light)}
 .about-links a{border-color:var(--on-navy-muted)}
 .footer{background:var(--navy-deep);color:var(--on-navy-muted)}
-.contact-section{background:var(--brand-cyan);color:var(--brand-navy)}
+.contact-section{background:#F4F6F8;color:var(--brand-navy)}
 .contact-section h2 i{color:var(--brand-navy)}
 .contact-button{background:var(--brand-navy);color:var(--brand-light)}
 .contact-button:hover{background:var(--brand-light);color:var(--brand-navy)}

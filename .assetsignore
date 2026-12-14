@@ -73,3 +73,6 @@ temp/
 
 .env*
 *.md
+
+# Public brand palette stylesheet; other token-named files remain excluded.
+!assets/brand/tokens.css
