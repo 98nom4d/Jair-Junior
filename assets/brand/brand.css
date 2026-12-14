@@ -1,3 +1,18 @@
-.brand{gap:14px}.brand-logo{height:64px;width:auto;display:block}.brand-text{font:800 15px/1 Manrope,Arial,sans-serif;letter-spacing:.06em;color:var(--brand-navy)}
+.brand{gap:14px}.brand-logo{height:64px;width:auto;display:block;padding:5px;background:#fff;border-radius:4px}.brand-text{font:800 15px/1 Manrope,Arial,sans-serif;letter-spacing:.06em;color:var(--brand-navy)}
 @media(max-width:760px){.brand-logo{height:50px}.brand-text{font-size:12px}}
 @media(max-width:390px){.brand-text{display:none}}
+
+/* Navy header keeps the mark legible on its white tile. */
+.header{background:var(--brand-navy);border-bottom-color:var(--navy-muted)}
+.header .brand-text,.header .nav{color:var(--brand-light)}
+.header .nav a:hover{color:var(--brand-cyan)}
+.header .languages,.header .languages span,.header .languages button{color:var(--on-navy-muted)}
+.header .languages button.active{color:var(--brand-light)}
+.header .menu-toggle span{background:var(--brand-light)}
+.header .header-cta{background:var(--brand-light);color:var(--brand-navy)}
+.header .header-cta:hover{background:var(--brand-cyan);color:var(--brand-navy)}
+@media(max-width:760px){.header .nav{background:var(--brand-navy);border-bottom-color:var(--navy-muted)}}
+
+/* White carousel controls read clearly over the light gallery preview. */
+.carousel-arrow,.carousel-expand,.lightbox-close,.lightbox-arrow{background:#fff;color:var(--brand-navy);border-color:var(--line);box-shadow:0 2px 10px rgba(10,31,68,.16)}
+.carousel-arrow:hover,.carousel-expand:hover,.lightbox-close:hover,.lightbox-arrow:hover{background:var(--surface-alt)}
